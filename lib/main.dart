@@ -3,209 +3,35 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  await FirebaseAuth.instance.signInAnonymously();
-  runApp(const NexoraApp());
-}
+final db=FirebaseFirestore.instance, auth=FirebaseAuth.instance;
+final store=FirebaseStorage.instance;
+Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); await Firebase.initializeApp(); await auth.signInAnonymously(); runApp(const App()); }
 
-class NexoraApp extends StatelessWidget {
-  const NexoraApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'NEXORA',
-    theme: ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: Colors.black,
-      colorScheme: ColorScheme.fromSeed(seedColor: Colors.white, brightness: Brightness.dark),
-      appBarTheme: const AppBarTheme(backgroundColor: Colors.black, foregroundColor: Colors.white, elevation: 0),
-      cardTheme: CardThemeData(color: const Color(0xFF171717), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-    ),
-    home: const StartupPage(),
-  );
-}
+class App extends StatelessWidget { const App({super.key}); @override Widget build(BuildContext c)=>MaterialApp(debugShowCheckedModeBanner:false,title:'NEXORA',theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:Colors.white,brightness:Brightness.dark),scaffoldBackgroundColor:Colors.black,appBarTheme:const AppBarTheme(backgroundColor:Colors.black)),home:const Start()); }
+class Start extends StatefulWidget { const Start({super.key}); @override State<Start> createState()=>_StartState(); }
+class _StartState extends State<Start>{ Map<String,dynamic>? p; bool busy=true; Future<void> load()async{final d=await db.collection('users').doc(auth.currentUser!.uid).get();if(mounted)setState(()=>{p=d.data(),busy=false});} @override void initState(){super.initState();load();} @override Widget build(BuildContext c)=>busy?const Scaffold(body:Center(child:CircularProgressIndicator())):(p==null||p!['username']==null?ProfileEditor(initial:p,onDone:load,first:true):Home(profile:p!)); }
 
-class StartupPage extends StatefulWidget {
-  const StartupPage({super.key});
-  @override
-  State<StartupPage> createState() => _StartupPageState();
-}
-class _StartupPageState extends State<StartupPage> {
-  bool loading = true;
-  String? name;
-  String? photo;
-  @override
-  void initState() { super.initState(); loadProfile(); }
-  Future<void> loadProfile() async {
-    final p = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() { name = p.getString('profile_name'); photo = p.getString('profile_photo'); loading = false; });
-  }
-  Future<void> saveProfile(String value, String? image) async {
-    final p = await SharedPreferences.getInstance();
-    final uid = FirebaseAuth.instance.currentUser!.uid;
-    final clean = value.trim();
-    await p.setString('profile_name', clean);
-    if (image != null) await p.setString('profile_photo', image);
-    await FirebaseFirestore.instance.collection('users').doc(uid).set({
-      'uid': uid, 'name': clean, 'createdAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-    if (mounted) setState(() { name = clean; photo = image ?? photo; });
-  }
-  @override
-  Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (name == null || name!.isEmpty) return ProfileSetupPage(onSave: saveProfile);
-    return HomePage(name: name!, photo: photo);
-  }
-}
+class ProfileEditor extends StatefulWidget { const ProfileEditor({super.key,this.initial,required this.onDone,this.first=false}); final Map<String,dynamic>? initial; final Future<void> Function() onDone; final bool first; @override State<ProfileEditor> createState()=>_ProfileEditorState(); }
+class _ProfileEditorState extends State<ProfileEditor>{ late final n=TextEditingController(text:widget.initial?['name']??''); late final u=TextEditingController(text:widget.initial?['username']??''); String? photo; XFile? picked; bool busy=false; @override void initState(){super.initState();photo=widget.initial?['photoUrl'];}
+Future<void> choose()async{final x=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:80,maxWidth:1200);if(x!=null)setState(()=>picked=x);}
+Future<void> save()async{final name=n.text.trim(), user=u.text.trim().toLowerCase();if(name.isEmpty||!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(user)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Username من 3 إلى 20 حرفاً إنجليزياً أو رقماً أو _')));return;}setState(()=>busy=true);try{final uid=auth.currentUser!.uid;String? url=photo;if(picked!=null){final ref=store.ref('profile_photos/$uid/avatar.jpg');await ref.putFile(File(picked!.path));url=await ref.getDownloadURL();}await db.runTransaction((t)async{final nr=db.collection('usernames').doc(user);final nd=await t.get(nr);if(nd.exists&&nd.data()?['uid']!=uid)throw Exception('TAKEN');final old=widget.initial?['username'];if(old!=null&&old!=user){final or=db.collection('usernames').doc(old);final od=await t.get(or);if(od.exists&&od.data()?['uid']==uid)t.delete(or);}t.set(nr,{'uid':uid,'username':user});t.set(db.collection('users').doc(uid),{'uid':uid,'name':name,'username':user,'photoUrl':url,'updatedAt':FieldValue.serverTimestamp(),if(widget.initial?['createdAt']==null)'createdAt':FieldValue.serverTimestamp()},SetOptions(merge:true));});await widget.onDone();if(mounted&&!widget.first)Navigator.pop(context);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().contains('TAKEN')?'Username مستخدم بالفعل':'فشل الحفظ. راجع إعدادات Firebase Storage والقواعد.')));}finally{if(mounted)setState(()=>busy=false);}}
+@override Widget build(BuildContext c)=>Scaffold(appBar:widget.first?null:AppBar(title:const Text('تعديل الحساب')),body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:Column(mainAxisSize:MainAxisSize.min,children:[if(widget.first)const Text('NEXORA',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:20),GestureDetector(onTap:choose,child:CircleAvatar(radius:55,backgroundImage:picked!=null?FileImage(File(picked!.path)):photo!=null?NetworkImage(photo!):null,child:picked==null&&photo==null?const Icon(Icons.add_a_photo):null)),TextButton(onPressed:choose,child:const Text('تغيير الصورة')),TextField(controller:n,decoration:const InputDecoration(labelText:'الاسم')),const SizedBox(height:12),TextField(controller:u,decoration:const InputDecoration(labelText:'Username',prefixText:'@')),const SizedBox(height:20),SizedBox(width:double.infinity,child:FilledButton(onPressed:busy?null:save,style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:Colors.black),child:Text(busy?'جارٍ الحفظ':'حفظ')))])))));}}
 
-class ProfileSetupPage extends StatefulWidget {
-  const ProfileSetupPage({super.key, required this.onSave});
-  final Future<void> Function(String, String?) onSave;
-  @override
-  State<ProfileSetupPage> createState() => _ProfileSetupPageState();
-}
-class _ProfileSetupPageState extends State<ProfileSetupPage> {
-  final controller = TextEditingController();
-  String? photo;
-  bool saving = false;
-  Future<void> choosePhoto() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (picked != null && mounted) setState(() => photo = picked.path);
-  }
-  Future<void> submit() async {
-    if (controller.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب اسمك أولاً')));
-      return;
-    }
-    setState(() => saving = true);
-    try { await widget.onSave(controller.text, photo); }
-    catch (_) {
-      if (mounted) { setState(() => saving = false); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر حفظ الملف الشخصي. تحقق من اتصال الإنترنت.'))); }
-    }
-  }
-  @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
-    padding: const EdgeInsets.all(24),
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      const Text('NEXORA', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 3)),
-      const SizedBox(height: 12), const Text('أهلاً بك! عرّف الآخرين بنفسك', style: TextStyle(fontSize: 18)),
-      const SizedBox(height: 28),
-      GestureDetector(onTap: choosePhoto, child: CircleAvatar(radius: 58, backgroundColor: const Color(0xFF292929),
-        backgroundImage: photo == null ? null : FileImage(File(photo!)),
-        child: photo == null ? const Icon(Icons.add_a_photo_outlined, size: 34, color: Colors.white) : null)),
-      TextButton(onPressed: choosePhoto, child: const Text('اختيار صورة شخصية')),
-      const SizedBox(height: 18),
-      TextField(controller: controller, textAlign: TextAlign.center, decoration: InputDecoration(
-        hintText: 'اكتب اسمك', filled: true, fillColor: const Color(0xFF171717),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
-      const SizedBox(height: 20),
-      SizedBox(width: double.infinity, child: FilledButton(
-        onPressed: saving ? null : submit,
-        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, padding: const EdgeInsets.all(15)),
-        child: Text(saving ? 'جارٍ الحفظ...' : 'دخول NEXORA'))),
-    ]),
-  ))));
-}
+class Home extends StatefulWidget{const Home({super.key,required this.profile});final Map<String,dynamic> profile;@override State<Home> createState()=>_HomeState();}
+class _HomeState extends State<Home>{int tab=0;Future<void> open(Map<String,dynamic> peer)async{final ids=[auth.currentUser!.uid,peer['uid'].toString()]..sort();final id=ids.join('_');await db.collection('chats').doc(id).set({'participants':ids,'updatedAt':FieldValue.serverTimestamp()},SetOptions(merge:true));if(mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>Chat(chatId:id,peer:peer)));} @override Widget build(BuildContext c){final pages=[Chats(onOpen:open),Search(onOpen:open),const Center(child:Text('المنشورات والحالات: المرحلة التالية')),Profile(profile:widget.profile)];return Scaffold(appBar:AppBar(title:const Text('NEXORA',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2))),body:pages[tab],bottomNavigationBar:NavigationBar(backgroundColor:const Color(0xff111111),selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[NavigationDestination(icon:Icon(Icons.chat),label:'المحادثات'),NavigationDestination(icon:Icon(Icons.search),label:'بحث'),NavigationDestination(icon:Icon(Icons.public),label:'المنشورات'),NavigationDestination(icon:Icon(Icons.person),label:'حسابي') ]));}}
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.name, this.photo});
-  final String name;
-  final String? photo;
-  @override
-  Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser!.uid;
-    return Scaffold(
-      appBar: AppBar(title: const Text('NEXORA', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 2))),
-      body: Column(children: [
-        ListTile(leading: CircleAvatar(backgroundImage: photo == null ? null : FileImage(File(photo!)), child: photo == null ? const Icon(Icons.person) : null),
-          title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: const Text('متصل بـ NEXORA')),
-        const Divider(color: Color(0xFF333333)),
-        const Padding(padding: EdgeInsets.all(16), child: Align(alignment: Alignment.centerRight,
-          child: Text('المستخدمون', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)))),
-        Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance.collection('users').snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) return const Center(child: Text('تعذر تحميل المستخدمين'));
-            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-            final users = snapshot.data!.docs.where((d) => d.id != uid).toList();
-            if (users.isEmpty) return const Center(child: Text('لا يوجد مستخدمون آخرون بعد. شارك NEXORA مع شخص آخر ليظهر هنا.'));
-            return ListView.builder(itemCount: users.length, itemBuilder: (context, i) {
-              final data = users[i].data();
-              final otherId = users[i].id;
-              return ListTile(leading: const CircleAvatar(backgroundColor: Colors.white, child: Icon(Icons.person, color: Colors.black)),
-                title: Text((data['name'] ?? 'مستخدم').toString()),
-                subtitle: const Text('اضغط لبدء محادثة'),
-                trailing: const Icon(Icons.chat_bubble_outline),
-                onTap: () async {
-                  final ids = [uid, otherId]..sort();
-                  final chatId = ids.join('_');
-                  final ref = FirebaseFirestore.instance.collection('chats').doc(chatId);
-                  await ref.set({'participants': ids, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-                  if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(chatId: chatId, title: (data['name'] ?? 'محادثة').toString())));
-                });
-            });
-          })),
-      ]),
-    );
-  }
-}
+class Avatar extends StatelessWidget{const Avatar(this.url,{super.key,this.radius=23});final String? url;final double radius;@override Widget build(BuildContext c)=>CircleAvatar(radius:radius,backgroundImage:url==null||url!.isEmpty?null:NetworkImage(url!),child:url==null||url!.isEmpty?const Icon(Icons.person):null);}
+class Chats extends StatelessWidget{const Chats({super.key,required this.onOpen});final Future<void> Function(Map<String,dynamic>) onOpen;@override Widget build(BuildContext c){final uid=auth.currentUser!.uid;return StreamBuilder(stream:db.collection('chats').where('participants',arrayContains:uid).orderBy('updatedAt',descending:true).snapshots(),builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل المحادثات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.docs.isEmpty)return const Center(child:Text('لا توجد محادثات. ابحث عن شخص بالـ Username.'));return ListView(children:s.data!.docs.map<Widget>((chat){final ids=List<String>.from(chat.data()['participants']);final other=ids.firstWhere((x)=>x!=uid,orElse:()=>uid);return FutureBuilder(future:db.collection('users').doc(other).get(),builder:(c,p){if(!p.hasData||!p.data!.exists)return const SizedBox.shrink();final user=p.data!.data()!;return ListTile(leading:Avatar(user['photoUrl']),title:Text(user['name']??'مستخدم'),subtitle:Text('@${user['username']??''} · ${chat.data()['lastMessage']??''}'),onTap:()=>onOpen(user));});}).toList());});}}
+class Search extends StatefulWidget{const Search({super.key,required this.onOpen});final Future<void> Function(Map<String,dynamic>) onOpen;@override State<Search> createState()=>_SearchState();}
+class _SearchState extends State<Search>{final c=TextEditingController();Map<String,dynamic>? user;String? msg;bool busy=false;Future<void> find()async{final key=c.text.trim().replaceFirst('@','').toLowerCase();if(key.isEmpty)return;setState(()=>{busy=true,user=null,msg=null});try{final d=await db.collection('usernames').doc(key).get();if(d.exists){final p=await db.collection('users').doc(d.data()!['uid']).get();if(p.exists&&p.id!=auth.currentUser!.uid)user=p.data();else msg='هذا حسابك';}else msg='لا يوجد حساب بهذا الـ Username';}catch(_){msg='تعذر البحث';}if(mounted)setState(()=>busy=false);}
+@override Widget build(BuildContext c)=>Padding(padding:const EdgeInsets.all(18),child:Column(children:[const Align(alignment:Alignment.centerRight,child:Text('ابحث عن شخص',style:TextStyle(fontSize:21,fontWeight:FontWeight.bold))),const SizedBox(height:14),Row(children:[Expanded(child:TextField(controller:this.c,onSubmitted:(_)=>find(),decoration:const InputDecoration(prefixText:'@',hintText:'username'))),IconButton.filled(onPressed:busy?null:find,icon:const Icon(Icons.search))]),if(busy)const CircularProgressIndicator(),if(msg!=null)Text(msg!),if(user!=null)Card(child:ListTile(leading:Avatar(user!['photoUrl']),title:Text(user!['name']??''),subtitle:Text('@${user!['username']}'),trailing:const Icon(Icons.chat),onTap:()=>widget.onOpen(user!)))]));}}
+class Profile extends StatelessWidget{const Profile({super.key,required this.profile});final Map<String,dynamic> profile;@override Widget build(BuildContext c)=>Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Avatar(profile['photoUrl'],radius:48),const SizedBox(height:12),Text(profile['name']??'',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),Text('@${profile['username']??''}'),const SizedBox(height:18),FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ProfileEditor(initial:profile,onDone:()async{}))),icon:const Icon(Icons.edit),label:const Text('تعديل الحساب'))]));}
 
-class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.chatId, required this.title});
-  final String chatId;
-  final String title;
-  @override
-  State<ChatPage> createState() => _ChatPageState();
-}
-class _ChatPageState extends State<ChatPage> {
-  final controller = TextEditingController();
-  bool sending = false;
-  Future<void> send() async {
-    final value = controller.text.trim();
-    if (value.isEmpty || sending) return;
-    setState(() => sending = true);
-    controller.clear();
-    try {
-      final uid = FirebaseAuth.instance.currentUser!.uid;
-      final chat = FirebaseFirestore.instance.collection('chats').doc(widget.chatId);
-      await chat.collection('messages').add({'text': value, 'senderId': uid, 'createdAt': FieldValue.serverTimestamp()});
-      await chat.set({'lastMessage': value, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لم تُرسل الرسالة. حاول مرة أخرى.')));
-      controller.text = value;
-    } finally { if (mounted) setState(() => sending = false); }
-  }
-  @override
-  Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser!.uid;
-    final messages = FirebaseFirestore.instance.collection('chats').doc(widget.chatId).collection('messages').orderBy('createdAt');
-    return Scaffold(appBar: AppBar(title: Text(widget.title)),
-      body: Column(children: [
-        Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(stream: messages.snapshots(), builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('تعذر تحميل الرسائل'));
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          return ListView(padding: const EdgeInsets.all(12), children: snapshot.data!.docs.map((doc) {
-            final m = doc.data(); final mine = m['senderId'] == uid;
-            return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(
-              constraints: const BoxConstraints(maxWidth: 290), margin: const EdgeInsets.symmetric(vertical: 5),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: mine ? Colors.white : const Color(0xFF252525), borderRadius: BorderRadius.circular(16)),
-              child: Text((m['text'] ?? '').toString(), style: TextStyle(color: mine ? Colors.black : Colors.white))));
-          }).toList());
-        })),
-        SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [
-          Expanded(child: TextField(controller: controller, minLines: 1, maxLines: 4, decoration: InputDecoration(
-            hintText: 'اكتب رسالة...', filled: true, fillColor: const Color(0xFF1B1B1B),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)))),
-          const SizedBox(width: 8),
-          IconButton.filled(onPressed: sending ? null : send, icon: const Icon(Icons.send), style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black)),
-        ]))),
-      ]));
-  }
-}
+class Chat extends StatefulWidget{const Chat({super.key,required this.chatId,required this.peer});final String chatId;final Map<String,dynamic> peer;@override State<Chat> createState()=>_ChatState();}
+class _ChatState extends State<Chat>{final c=TextEditingController();bool busy=false;Future<void> send(Map<String,dynamic> data)async{if(busy)return;setState(()=>busy=true);try{final ref=db.collection('chats').doc(widget.chatId);await ref.collection('messages').add({...data,'senderId':auth.currentUser!.uid,'createdAt':FieldValue.serverTimestamp()});await ref.set({'lastMessage':data['text']??(data['type']=='image'?'📷 صورة':'🎬 فيديو'),'updatedAt':FieldValue.serverTimestamp()},SetOptions(merge:true));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('فشل الإرسال')));}finally{if(mounted)setState(()=>busy=false);}}
+Future<void> textSend()async{final v=c.text.trim();if(v.isEmpty)return;c.clear();await send({'type':'text','text':v});}
+Future<void> media(bool video)async{final x=video?await ImagePicker().pickVideo(source:ImageSource.gallery):await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:80);if(x==null)return;setState(()=>busy=true);try{final ext=video?'mp4':'jpg';final ref=store.ref('chat_media/${widget.chatId}/${DateTime.now().microsecondsSinceEpoch}.$ext');await ref.putFile(File(x.path));final url=await ref.getDownloadURL();await send({'type':video?'video':'image','url':url,'text':video?'فيديو':'صورة'});}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('فشل رفع الملف.')));}finally{if(mounted)setState(()=>busy=false);}}
+@override Widget build(BuildContext c){final uid=auth.currentUser!.uid;return Scaffold(appBar:AppBar(title:Row(children:[Avatar(widget.peer['photoUrl'],radius:18),const SizedBox(width:9),Text(widget.peer['name']??'محادثة')])),body:Column(children:[Expanded(child:StreamBuilder(stream:db.collection('chats').doc(widget.chatId).collection('messages').orderBy('createdAt').snapshots(),builder:(c,s){if(!s.hasData)return const Center(child:CircularProgressIndicator());return ListView(padding:const EdgeInsets.all(12),children:s.data!.docs.map<Widget>((d){final m=d.data(),mine=m['senderId']==uid,type=m['type']??'text';Widget child=type=='image'?Image.network(m['url'],width:220):type=='video'?SelectableText('فيديو: ${m['url']}'):Text(m['text']??'',style:TextStyle(color:mine?Colors.black:Colors.white));return Align(alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.symmetric(vertical:5),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:mine?Colors.white:const Color(0xff252525),borderRadius:BorderRadius.circular(15)),child:child));}).toList());})),SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>media(false),icon:const Icon(Icons.image)),IconButton(onPressed:busy?null:()=>media(true),icon:const Icon(Icons.video_library)),Expanded(child:TextField(controller:c,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'اكتب رسالة...'))),IconButton.filled(onPressed:busy?null:textSend,icon:const Icon(Icons.send),style:IconButton.styleFrom(backgroundColor:Colors.white,foregroundColor:Colors.black))]))]));}}
