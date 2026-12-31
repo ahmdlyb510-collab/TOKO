@@ -12,11 +12,17 @@ service firebase.storage {
       allow read: if signedIn()
         && firestore.exists(/databases/(default)/documents/chats/$(chatId))
         && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
-      allow write: if signedIn()
+      allow read: if signedIn()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+      allow create, update: if signedIn()
         && firestore.exists(/databases/(default)/documents/chats/$(chatId))
         && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants
         && request.resource.size < 50 * 1024 * 1024
         && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('video/.*'));
+      allow delete: if signedIn()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
     }
   }
 }
