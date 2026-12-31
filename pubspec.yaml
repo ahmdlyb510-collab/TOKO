@@ -1,5 +1,5 @@
-name: nexora
-description: NEXORA social app starter.
+name: toko
+description: TOKO social app.
 publish_to: 'none'
 version: 0.1.0+1
 environment:
