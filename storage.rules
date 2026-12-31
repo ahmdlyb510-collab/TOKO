@@ -1,28 +1,34 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function signedIn() { return request.auth != null; }
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isChatParticipant(chatId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+    }
+
     match /profile_photos/{userId}/{fileName} {
       allow read: if signedIn();
-      allow write: if signedIn() && request.auth.uid == userId
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource != null
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
+      allow delete: if signedIn() && request.auth.uid == userId;
     }
+
     match /chat_media/{chatId}/{fileName} {
-      allow read: if signedIn()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
-      allow read: if signedIn()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
-      allow create, update: if signedIn()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants
+      allow read: if isChatParticipant(chatId);
+      allow create, update: if isChatParticipant(chatId)
+        && request.resource != null
         && request.resource.size < 50 * 1024 * 1024
-        && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('video/.*'));
-      allow delete: if signedIn()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+        && (request.resource.contentType.matches('image/.*')
+          || request.resource.contentType.matches('video/.*'));
+      allow delete: if isChatParticipant(chatId);
     }
   }
 }
