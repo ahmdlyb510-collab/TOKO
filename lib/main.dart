@@ -8,11 +8,105 @@ import 'package:image_picker/image_picker.dart';
 
 final db=FirebaseFirestore.instance, auth=FirebaseAuth.instance;
 final store=FirebaseStorage.instance;
-Future<void> main() async { WidgetsFlutterBinding.ensureInitialized(); await Firebase.initializeApp(); await auth.signInAnonymously(); runApp(const App()); }
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  String? startupError;
+  try {
+    await Firebase.initializeApp();
+    await auth.signInAnonymously();
+  } catch (e) {
+    startupError = e.toString();
+  }
+  runApp(App(startupError: startupError));
+}
 
-class App extends StatelessWidget { const App({super.key}); @override Widget build(BuildContext c)=>MaterialApp(debugShowCheckedModeBanner:false,title:'TOKO',theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:Colors.white,brightness:Brightness.dark),scaffoldBackgroundColor:Colors.black,appBarTheme:const AppBarTheme(backgroundColor:Colors.black)),home:const Start()); }
+class App extends StatelessWidget {
+  const App({super.key, this.startupError});
+  final String? startupError;
+  @override
+  Widget build(BuildContext c) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'TOKO',
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(seedColor: Colors.white, brightness: Brightness.dark),
+      scaffoldBackgroundColor: Colors.black,
+      appBarTheme: const AppBarTheme(backgroundColor: Colors.black),
+    ),
+    home: startupError == null ? const Start() : StartupError(message: startupError!),
+  );
+}
+
+class StartupError extends StatefulWidget {
+  const StartupError({super.key, required this.message});
+  final String message;
+  @override
+  State<StartupError> createState() => _StartupErrorState();
+}
+class _StartupErrorState extends State<StartupError> {
+  bool busy = false;
+  String? error;
+  Future<void> retry() async {
+    setState(() { busy = true; error = null; });
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      if (auth.currentUser == null) await auth.signInAnonymously();
+      runApp(const App());
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); busy = false; });
+    }
+  }
+  @override
+  Widget build(BuildContext c) => Scaffold(
+    body: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.cloud_off, size: 52),
+        const SizedBox(height: 16),
+        const Text('تعذر الاتصال بخدمات TOKO', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        Text(error ?? widget.message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+        const SizedBox(height: 18),
+        FilledButton(onPressed: busy ? null : retry, child: Text(busy ? 'جارٍ المحاولة...' : 'إعادة المحاولة')),
+      ]),
+    )),
+  );
+}
+
 class Start extends StatefulWidget { const Start({super.key}); @override State<Start> createState()=>_StartState(); }
-class _StartState extends State<Start>{ Map<String,dynamic>? p; bool busy=true; Future<void> load()async{final d=await db.collection('users').doc(auth.currentUser!.uid).get();if(mounted)setState(()=>{p=d.data(),busy=false});} @override void initState(){super.initState();load();} @override Widget build(BuildContext c)=>busy?const Scaffold(body:Center(child:CircularProgressIndicator())):(p==null||p!['username']==null?ProfileEditor(initial:p,onDone:load,first:true):Home(profile:p!)); }
+class _StartState extends State<Start>{
+  Map<String,dynamic>? p;
+  bool busy=true;
+  String? error;
+  Future<void> load() async {
+    setState(() { busy = true; error = null; });
+    try {
+      final user = auth.currentUser;
+      if (user == null) throw Exception('لم يتم تسجيل الدخول إلى Firebase');
+      final d = await db.collection('users').doc(user.uid).get();
+      if (mounted) setState(() { p = d.data(); busy = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); busy = false; });
+    }
+  }
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext c) => busy
+    ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+    : error != null
+      ? Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.wifi_off, size: 48),
+          const SizedBox(height: 12),
+          const Text('تعذر تحميل حسابك', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(error!, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: load, child: const Text('إعادة المحاولة')),
+        ]))))
+      : (p == null || p!['username'] == null
+          ? ProfileEditor(initial:p,onDone:load,first:true)
+          : Home(profile:p!));
+}
 
 class ProfileEditor extends StatefulWidget { const ProfileEditor({super.key,this.initial,required this.onDone,this.first=false}); final Map<String,dynamic>? initial; final Future<void> Function() onDone; final bool first; @override State<ProfileEditor> createState()=>_ProfileEditorState(); }
 class _ProfileEditorState extends State<ProfileEditor>{ late final n=TextEditingController(text:widget.initial?['name']??''); late final u=TextEditingController(text:widget.initial?['username']??''); String? photo; XFile? picked; bool busy=false; @override void initState(){super.initState();photo=widget.initial?['photoUrl'];}
