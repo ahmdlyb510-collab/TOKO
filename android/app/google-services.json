@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "773914547163",
+    "project_id": "nexora-cc9b4",
+    "storage_bucket": "nexora-cc9b4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:773914547163:android:0f01820919068b7f638dfe",
+        "android_client_info": {
+          "package_name": "com.nexora.nexora"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAr4NeMOHt_PbJa1dr7igoCdRvdCmVNHpY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
