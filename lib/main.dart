@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,7 +15,6 @@ Future<void> main() async {
   String? startupError;
   try {
     await Firebase.initializeApp();
-    await auth.signInAnonymously();
   } catch (e) {
     startupError = e.toString();
   }
@@ -35,7 +35,7 @@ class App extends StatelessWidget {
       scaffoldBackgroundColor: Colors.black,
       appBarTheme: const AppBarTheme(backgroundColor: Colors.black),
     ),
-    home: startupError == null ? const Start() : StartupError(message: startupError!),
+    home: startupError == null ? const AuthGate() : StartupError(message: startupError!),
   );
 }
 
@@ -52,7 +52,6 @@ class _StartupErrorState extends State<StartupError> {
     setState(() { busy = true; error = null; });
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
-      if (auth.currentUser == null) await auth.signInAnonymously();
       runApp(const App());
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); busy = false; });
@@ -70,6 +69,73 @@ class _StartupErrorState extends State<StartupError> {
         Text(error ?? widget.message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
         const SizedBox(height: 18),
         FilledButton(onPressed: busy ? null : retry, child: Text(busy ? 'جارٍ المحاولة...' : 'إعادة المحاولة')),
+      ]),
+    )),
+  );
+}
+
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      auth.currentUser == null ? const GoogleLogin() : const Start();
+}
+
+class GoogleLogin extends StatefulWidget {
+  const GoogleLogin({super.key});
+  @override
+  State<GoogleLogin> createState() => _GoogleLoginState();
+}
+
+class _GoogleLoginState extends State<GoogleLogin> {
+  bool busy = false;
+  String? error;
+  Future<void> signIn() async {
+    setState(() { busy = true; error = null; });
+    try {
+      final account = await GoogleSignIn().signIn();
+      if (account == null) {
+        if (mounted) setState(() => busy = false);
+        return;
+      }
+      final tokens = await account.authentication;
+      final credential = GoogleAuthProvider.credential(
+        accessToken: tokens.accessToken,
+        idToken: tokens.idToken,
+      );
+      final current = auth.currentUser;
+      if (current != null && current.isAnonymous) {
+        await current.linkWithCredential(credential);
+      } else {
+        await auth.signInWithCredential(credential);
+      }
+      if (mounted) setState(() => busy = false);
+    } catch (e) {
+      if (mounted) setState(() {
+        error = 'تعذر تسجيل الدخول بجوجل. تأكد من إعداد Firebase ثم حاول مرة أخرى.';
+        busy = false;
+      });
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('TOKO', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2)),
+        const SizedBox(height: 12),
+        const Text('سجّل الدخول للمتابعة'),
+        const SizedBox(height: 22),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          onPressed: busy ? null : signIn,
+          icon: const Icon(Icons.login),
+          label: Text(busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول باستخدام Google'),
+        )),
+        if (error != null) ...[
+          const SizedBox(height: 12),
+          Text(error!, textAlign: TextAlign.center),
+        ],
       ]),
     )),
   );
