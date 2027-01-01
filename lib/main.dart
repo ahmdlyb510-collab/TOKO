@@ -189,7 +189,130 @@ Future<void> save()async{final name=n.text.trim(), user=u.text.trim().toLowerCas
 @override Widget build(BuildContext c)=>Scaffold(appBar:widget.first?null:AppBar(title:const Text('تعديل الحساب')),body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:Column(mainAxisSize:MainAxisSize.min,children:[if(widget.first)const Text('TOKO',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:20),GestureDetector(onTap:choose,child:CircleAvatar(radius:55,backgroundImage:picked!=null?FileImage(File(picked!.path)) as ImageProvider:photo!=null?NetworkImage(photo!):null,child:picked==null&&photo==null?const Icon(Icons.add_a_photo):null)),TextButton(onPressed:choose,child:const Text('تغيير الصورة')),TextField(controller:n,decoration:const InputDecoration(labelText:'الاسم')),const SizedBox(height:12),TextField(controller:u,decoration:const InputDecoration(labelText:'Username',prefixText:'@')),const SizedBox(height:20),SizedBox(width:double.infinity,child:FilledButton(onPressed:busy?null:save,style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:Colors.black),child:Text(busy?'جارٍ الحفظ':'حفظ')))])))));}
 
 class Home extends StatefulWidget{const Home({super.key,required this.profile});final Map<String,dynamic> profile;@override State<Home> createState()=>_HomeState();}
-class _HomeState extends State<Home>{int tab=0;Future<void> open(Map<String,dynamic> peer)async{final ids=[auth.currentUser!.uid,peer['uid'].toString()]..sort();final id=ids.join('_');await db.collection('chats').doc(id).set({'participants':ids,'updatedAt':FieldValue.serverTimestamp()},SetOptions(merge:true));if(mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>Chat(chatId:id,peer:peer)));} @override Widget build(BuildContext c){final pages=[Chats(onOpen:open),Search(onOpen:open),const Center(child:Text('المنشورات والحالات: المرحلة التالية')),Profile(profile:widget.profile)];return Scaffold(appBar:AppBar(title:const Text('TOKO',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2))),body:pages[tab],bottomNavigationBar:NavigationBar(backgroundColor:const Color(0xff111111),selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[NavigationDestination(icon:Icon(Icons.chat),label:'المحادثات'),NavigationDestination(icon:Icon(Icons.search),label:'بحث'),NavigationDestination(icon:Icon(Icons.public),label:'المنشورات'),NavigationDestination(icon:Icon(Icons.person),label:'حسابي') ]));}}
+class _HomeState extends State<Home>{int tab=0;Future<void> open(Map<String,dynamic> peer)async{final ids=[auth.currentUser!.uid,peer['uid'].toString()]..sort();final id=ids.join('_');await db.collection('chats').doc(id).set({'participants':ids,'updatedAt':FieldValue.serverTimestamp()},SetOptions(merge:true));if(mounted)Navigator.push(context,MaterialPageRoute(builder:(_)=>Chat(chatId:id,peer:peer)));} @override Widget build(BuildContext c){final pages=[Chats(onOpen:open),Search(onOpen:open),const Feed(profile:widget.profile),Profile(profile:widget.profile)];return Scaffold(appBar:AppBar(title:const Text('TOKO',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2))),body:pages[tab],bottomNavigationBar:NavigationBar(backgroundColor:const Color(0xff111111),selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[NavigationDestination(icon:Icon(Icons.chat),label:'المحادثات'),NavigationDestination(icon:Icon(Icons.search),label:'بحث'),NavigationDestination(icon:Icon(Icons.public),label:'المنشورات'),NavigationDestination(icon:Icon(Icons.person),label:'حسابي') ]));}}
+
+
+class Feed extends StatefulWidget {
+  const Feed({super.key, required this.profile});
+  final Map<String,dynamic> profile;
+  @override State<Feed> createState()=>_FeedState();
+}
+class _FeedState extends State<Feed> {
+  final postText=TextEditingController();
+  final storyText=TextEditingController();
+  bool busy=false;
+  String get uid=>auth.currentUser!.uid;
+  Future<void> publish() async {
+    final value=postText.text.trim();
+    if(value.isEmpty)return;
+    setState(()=>busy=true);
+    try {
+      await db.collection('posts').add({
+        'uid':uid,'name':widget.profile['name']??'مستخدم',
+        'username':widget.profile['username']??'',
+        'text':value,'likes':<String>[],
+        'createdAt':FieldValue.serverTimestamp(),
+      });
+      postText.clear();
+    } catch (_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر نشر المنشور')));
+    } finally {if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> addStory() async {
+    final value=storyText.text.trim();
+    if(value.isEmpty)return;
+    setState(()=>busy=true);
+    try {
+      await db.collection('stories').add({
+        'uid':uid,'name':widget.profile['name']??'مستخدم',
+        'username':widget.profile['username']??'',
+        'text':value,'createdAt':FieldValue.serverTimestamp(),
+        'expiresAt':Timestamp.fromDate(DateTime.now().add(const Duration(hours:24))),
+      });
+      storyText.clear();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم نشر الحالة لمدة 24 ساعة')));
+    } catch (_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر نشر الحالة')));
+    } finally {if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> like(DocumentSnapshot<Map<String,dynamic>> doc) async {
+    final data=doc.data()??{};
+    final likes=List<String>.from(data['likes']??[]);
+    if(likes.contains(uid)){likes.remove(uid);}else{likes.add(uid);}
+    try{await doc.reference.update({'likes':likes});}catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تسجيل الإعجاب')));
+    }
+  }
+  @override Widget build(BuildContext context)=>ListView(
+    padding:const EdgeInsets.all(14),
+    children:[
+      const Text('الحالات',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      Row(children:[
+        Expanded(child:TextField(controller:storyText,maxLength:180,decoration:const InputDecoration(hintText:'اكتب حالة تختفي بعد 24 ساعة',counterText:''))),
+        IconButton.filled(onPressed:busy?null:addStory,icon:const Icon(Icons.add_circle)),
+      ]),
+      SizedBox(height:105,child:StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('stories').orderBy('createdAt',descending:true).limit(50).snapshots(),
+        builder:(context,s){
+          if(s.hasError)return const Center(child:Text('تعذر تحميل الحالات'));
+          if(!s.hasData)return const Center(child:CircularProgressIndicator());
+          final now=DateTime.now();
+          final docs=s.data!.docs.where((d){
+            final t=d.data()['expiresAt'];
+            return t is Timestamp && t.toDate().isAfter(now);
+          }).toList();
+          if(docs.isEmpty)return const Center(child:Text('لا توجد حالات حالياً'));
+          return ListView(scrollDirection:Axis.horizontal,children:docs.map((d){
+            final x=d.data();
+            return SizedBox(width:112,child:Card(child:InkWell(
+              onTap:()=>showDialog(context:context,builder:(_)=>AlertDialog(
+                title:Text(x['name']??'حالة'),
+                content:Text(x['text']??''),
+              )),
+              child:Padding(padding:const EdgeInsets.all(9),child:Column(
+                mainAxisAlignment:MainAxisAlignment.center,
+                children:[const Icon(Icons.circle, size:25),Text(x['name']??'مستخدم',maxLines:1,overflow:TextOverflow.ellipsis),Text(x['text']??'',maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center)],
+              )),
+            )));
+          }).toList());
+        },
+      )),
+      const Divider(height:28),
+      const Text('المنشورات',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      TextField(controller:postText,minLines:2,maxLines:5,maxLength:2000,decoration:const InputDecoration(hintText:'بماذا تفكر؟',border:OutlineInputBorder())),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(
+        onPressed:busy?null:publish,icon:const Icon(Icons.send),label:Text(busy?'جارٍ النشر':'نشر'),
+      )),
+      const SizedBox(height:10),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('posts').orderBy('createdAt',descending:true).limit(50).snapshots(),
+        builder:(context,s){
+          if(s.hasError)return const Padding(padding:EdgeInsets.all(20),child:Text('تعذر تحميل المنشورات'));
+          if(!s.hasData)return const Center(child:CircularProgressIndicator());
+          if(s.data!.docs.isEmpty)return const Padding(padding:EdgeInsets.all(20),child:Text('لا توجد منشورات بعد'));
+          return Column(children:s.data!.docs.map((d){
+            final x=d.data(), likes=List<String>.from(x['likes']??[]);
+            final mine=x['uid']==uid;
+            return Card(margin:const EdgeInsets.only(bottom:10),child:Padding(
+              padding:const EdgeInsets.all(13),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(children:[const CircleAvatar(child:Icon(Icons.person)),const SizedBox(width:9),Expanded(child:Text('${x['name']??'مستخدم'}  @${x['username']??''}',style:const TextStyle(fontWeight:FontWeight.bold))),if(mine)IconButton(
+                  icon:const Icon(Icons.delete_outline),
+                  onPressed:()async{try{await d.reference.delete();}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر حذف المنشور')));}},
+                )]),
+                const SizedBox(height:9),
+                Text(x['text']??''),
+                Row(children:[IconButton(onPressed:()=>like(d),icon:Icon(likes.contains(uid)?Icons.favorite:Icons.favorite_border)),Text('${likes.length}')]),
+              ]),
+            ));
+          }).toList());
+        },
+      ),
+    ],
+  );
+}
 
 class Avatar extends StatelessWidget{const Avatar(this.url,{super.key,this.radius=23});final String? url;final double radius;@override Widget build(BuildContext c){ImageProvider? image;if(url!=null&&url!.isNotEmpty){if(url!.startsWith('data:image/')){final parts=url!.split(',');if(parts.length==2){try{image=MemoryImage(base64Decode(parts[1]));}catch(_){}}}else{image=NetworkImage(url!);}}return CircleAvatar(radius:radius,backgroundImage:image,child:image==null?const Icon(Icons.person):null);}}
 class Chats extends StatelessWidget{const Chats({super.key,required this.onOpen});final Future<void> Function(Map<String,dynamic>) onOpen;@override Widget build(BuildContext c){final uid=auth.currentUser!.uid;return StreamBuilder(stream:db.collection('chats').where('participants',arrayContains:uid).orderBy('updatedAt',descending:true).snapshots(),builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل المحادثات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.docs.isEmpty)return const Center(child:Text('لا توجد محادثات. ابحث عن شخص بالـ Username.'));return ListView(children:s.data!.docs.where((chat)=>!List<String>.from(chat.data()['hiddenFor']??[]).contains(uid)).map<Widget>((chat){final ids=List<String>.from(chat.data()['participants']);final other=ids.firstWhere((x)=>x!=uid,orElse:()=>uid);return FutureBuilder(future:db.collection('users').doc(other).get(),builder:(c,p){if(!p.hasData||!p.data!.exists)return const SizedBox.shrink();final user=p.data!.data()!;return ListTile(leading:Avatar(user['photoUrl']),title:Text(user['name']??'مستخدم'),subtitle:Text('@${user['username']??''} · ${chat.data()['lastMessage']??''}'),onTap:()=>onOpen(user));});}).toList());});}}
